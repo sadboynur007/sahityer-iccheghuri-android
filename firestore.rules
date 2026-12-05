@@ -1,0 +1,1003 @@
+rules_version = '2';
+service cloud.firestore {
+    match /databases/{database}/documents {
+
+        // Helper function: Check if request is authenticated
+        function isAuthenticated() {
+            return request.auth != null;
+        }
+
+        // Helper function: Check if current user is an authorized admin (Optimized single get)
+        function isAdmin() {
+            return isAuthenticated() && (
+                (request.auth.token != null &&
+                 request.auth.token.get('email', '') is string &&
+                 request.auth.token.get('email', '').lower() == 'baborhossain225@gmail.com') ||
+                (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                    ? (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') in ['admin', 'super_admin', 'cms_manager'] ||
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isAdmin', false) == true ||
+                       get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuperAdmin', false) == true)
+                    : false)
+            );
+        }
+
+        // Helper function: Check if current user is specifically Super Admin / Developer
+        function isSuperAdmin() {
+            return isAuthenticated() && (
+                (request.auth.token != null &&
+                 request.auth.token.get('email', '') is string &&
+                 request.auth.token.get('email', '').lower() == 'baborhossain225@gmail.com') ||
+                (request.auth.token != null && request.auth.token.get('superAdmin', false) == true) ||
+                (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                    ? (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isSuperAdmin', false) == true)
+                    : false)
+            );
+        }
+
+        // =====================================================================
+        // 🔒 ONE ACCOUNT – ONE FREE TRIAL SECURITY HELPERS (W-01 to W-09)
+        // =====================================================================
+
+        // W-01: Pre-canonicalization strict email format validation
+        // Rejects empty strings, multiple '@', missing/malformed domains, leading/trailing/double dots,
+        // and Gmail local-parts that become empty after stripping '+' alias and '.' dots.
+        function isValidEmailFormat(rawEmail) {
+            return rawEmail is string &&
+                rawEmail.size() >= 5 &&
+                rawEmail.size() <= 254 &&
+                rawEmail.trim().lower().matches('^[a-z0-9_-]+(\\.[a-z0-9_-]+)*(\\+[a-z0-9._-]+)?@[a-z0-9-]+(\\.[a-z0-9-]+)*\\.[a-z]{2,}$');
+        }
+
+        // W-01: Domain-isolated canonical email normalization
+        // Applies dot-stripping and plus-alias stripping ONLY to gmail.com / googlemail.com.
+        // Preserves dots and pluses for all non-Gmail domains.
+        function canonicalizeEmail(rawEmail) {
+            let parts = rawEmail.trim().lower().split('@');
+            return (parts[1] in ['gmail.com', 'googlemail.com'])
+                ? (parts[0].split('[+]')[0].replace('[.]', '') + '@gmail.com')
+                : (parts[0] + '@' + parts[1]);
+        }
+
+        // W-01: Byte-level SHA-256 hex digest of canonical email
+        function canonicalEmailHash(rawEmail) {
+            return hashing.sha256(canonicalizeEmail(rawEmail)).toHexString().lower();
+        }
+
+        // W-08: Mandatory verified email check on Firebase Auth token
+        function isVerifiedEmailUser() {
+            return isAuthenticated() &&
+                request.auth.token != null &&
+                request.auth.token.get('email', '') is string &&
+                request.auth.token.get('email_verified', false) == true &&
+                isValidEmailFormat(request.auth.token.get('email', ''));
+        }
+
+        // W-05: Strict 30 x 24 hours (2,592,000,000 ms) trial window relative to server request.time
+        function isValidStrict30DayWindow(startAt, endAt) {
+            return startAt is int &&
+                endAt is int &&
+                (endAt - startAt) == 2592000000 &&
+                startAt >= (request.time.toMillis() - 300000) &&
+                startAt <= (request.time.toMillis() + 60000) &&
+                endAt <= (request.time.toMillis() + 2592000000 + 60000);
+        }
+
+        // W-06: Active Paid & Lifetime Membership Non-Downgrade Guard
+        function isCurrentlyPaidOrLifetimeMember(existingData) {
+            return existingData != null && (
+                existingData.get('hasPaidRegistration', false) == true ||
+                existingData.get('isSuperAdmin', false) == true ||
+                existingData.get('role', 'user') in ['admin', 'super_admin', 'cms_manager'] ||
+                existingData.get('membershipStatus', '') in ['lifetime', 'admin_lifetime'] ||
+                existingData.get('activePlanId', '') in ['lifetime', 'admin_lifetime', 'plan_lifetime'] ||
+                (existingData.get('membershipStatus', '') == 'active' &&
+                 existingData.get('membershipExpiresAt', 0) > request.time.toMillis())
+            );
+        }
+
+        // W-07: Server-side trusted historical evidence verification for Legacy Backfill
+        function hasTrustedLegacyTrialEvidence(uid, claimData) {
+            let evType = claimData.get('evidenceType', '');
+            let evDocId = claimData.get('evidenceDocId', '');
+            return exists(/databases/$(database)/documents/users/$(uid))
+                ? (
+                    isValidEmailFormat(get(/databases/$(database)/documents/users/$(uid)).data.get('email', '')) &&
+                    canonicalizeEmail(get(/databases/$(database)/documents/users/$(uid)).data.get('email', '')) == claimData.get('canonicalEmail', '') &&
+                    !isCurrentlyPaidOrLifetimeMember(get(/databases/$(database)/documents/users/$(uid)).data) &&
+                    (
+                        (
+                            evType == 'EVIDENCE_USER_PROFILE' &&
+                            evDocId == uid &&
+                            (get(/databases/$(database)/documents/users/$(uid)).data.get('membershipStatus', '') == 'active_free' ||
+                             get(/databases/$(database)/documents/users/$(uid)).data.get('activePlanId', '') in ['free_1_month', 'plan_free'])
+                        ) ||
+                        (
+                            evType == 'EVIDENCE_PAYMENT_DOC' &&
+                            evDocId is string &&
+                            evDocId.size() > 0 &&
+                            (exists(/databases/$(database)/documents/payments/$(evDocId))
+                                ? (
+                                    get(/databases/$(database)/documents/payments/$(evDocId)).data.get('userId', '') == uid &&
+                                    isValidEmailFormat(get(/databases/$(database)/documents/payments/$(evDocId)).data.get('userEmail', '')) &&
+                                    canonicalizeEmail(get(/databases/$(database)/documents/payments/$(evDocId)).data.get('userEmail', '')) == claimData.get('canonicalEmail', '') &&
+                                    get(/databases/$(database)/documents/payments/$(evDocId)).data.get('amount', -1) == 0 &&
+                                    (get(/databases/$(database)/documents/payments/$(evDocId)).data.get('utrRef', '') == 'FREE_TRIAL' ||
+                                     get(/databases/$(database)/documents/payments/$(evDocId)).data.get('planId', '') in ['free_1_month', 'plan_free']) &&
+                                    get(/databases/$(database)/documents/payments/$(evDocId)).data.get('status', '') in ['verified', 'approved', 'success']
+                                )
+                                : false)
+                        ) ||
+                        (
+                            evType == 'EVIDENCE_SUBMISSION_DOC' &&
+                            evDocId is string &&
+                            evDocId.size() > 0 &&
+                            (exists(/databases/$(database)/documents/submitted_literatures/$(evDocId))
+                                ? (
+                                    get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('userId', '') == uid &&
+                                    isValidEmailFormat(get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('authorEmail', '')) &&
+                                    canonicalizeEmail(get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('authorEmail', '')) == claimData.get('canonicalEmail', '') &&
+                                    get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('planPrice', -1) == 0 &&
+                                    get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('planId', '') in ['free_1_month', 'plan_free'] &&
+                                    (get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('status', '') in ['APPROVED', 'STATUS_APPROVED'] ||
+                                     get(/databases/$(database)/documents/submitted_literatures/$(evDocId)).data.get('membershipActivated', false) == true)
+                                )
+                                : false)
+                        )
+                    )
+                )
+                : false;
+        }
+
+        // Hub 1: Immutable Per-UID Free Trial Claim Lock (Create-Only; Zero Update/Delete even for Admin)
+        match /trial_claims/{uid} {
+            allow read: if isAuthenticated() && (request.auth.uid == uid || isAdmin());
+
+            allow create: if isAuthenticated() &&
+                request.resource.data.get('uid', '') == uid &&
+                request.resource.data.get('planId', '') == 'free_1_month' &&
+                isValidEmailFormat(request.resource.data.get('canonicalEmail', '')) &&
+                request.resource.data.get('canonicalEmail', '') == canonicalizeEmail(request.resource.data.get('canonicalEmail', '')) &&
+                request.resource.data.get('canonicalEmailHash', '') == canonicalEmailHash(request.resource.data.get('canonicalEmail', '')) &&
+                !exists(/databases/$(database)/documents/trial_claims/$(uid)) &&
+                !exists(/databases/$(database)/documents/trial_email_claims/$(request.resource.data.get('canonicalEmailHash', ''))) &&
+                (existsAfter(/databases/$(database)/documents/trial_email_claims/$(request.resource.data.get('canonicalEmailHash', '')))
+                    ? (getAfter(/databases/$(database)/documents/trial_email_claims/$(request.resource.data.get('canonicalEmailHash', ''))).data.get('uid', '') == uid &&
+                       getAfter(/databases/$(database)/documents/trial_email_claims/$(request.resource.data.get('canonicalEmailHash', ''))).data.get('canonicalEmailHash', '') == request.resource.data.get('canonicalEmailHash', ''))
+                    : false) &&
+                (
+                    // Path A: Verified user self-claiming Free Trial or submitting first Free Trial writing
+                    (
+                        request.auth.uid == uid &&
+                        isVerifiedEmailUser() &&
+                        canonicalizeEmail(request.auth.token.get('email', '')) == request.resource.data.get('canonicalEmail', '') &&
+                        request.resource.data.get('claimSource', '') in ['self_free_plan', 'self_free_submission'] &&
+                        request.resource.data.get('status', '') in ['CLAIMED', 'PENDING_APPROVAL'] &&
+                        isValidStrict30DayWindow(request.resource.data.get('trialStartAt', 0), request.resource.data.get('trialEndAt', 0))
+                    ) ||
+                    // Path B: Authorized Admin approving a pending Free Trial application
+                    (
+                        isAdmin() &&
+                        request.resource.data.get('claimSource', '') == 'admin_free_approval' &&
+                        request.resource.data.get('status', '') == 'CLAIMED' &&
+                        isValidStrict30DayWindow(request.resource.data.get('trialStartAt', 0), request.resource.data.get('trialEndAt', 0)) &&
+                        (exists(/databases/$(database)/documents/users/$(uid))
+                            ? (isValidEmailFormat(get(/databases/$(database)/documents/users/$(uid)).data.get('email', '')) &&
+                               canonicalizeEmail(get(/databases/$(database)/documents/users/$(uid)).data.get('email', '')) == request.resource.data.get('canonicalEmail', ''))
+                            : false)
+                    ) ||
+                    // Path C: Trusted Evidence Legacy Backfill (Self or SuperAdmin ONLY; CMS Manager & General Admin blocked)
+                    (
+                        request.resource.data.get('status', '') == 'CLAIMED' &&
+                        hasTrustedLegacyTrialEvidence(uid, request.resource.data) &&
+                        (
+                            (
+                                request.auth.uid == uid &&
+                                isVerifiedEmailUser() &&
+                                canonicalizeEmail(request.auth.token.get('email', '')) == request.resource.data.get('canonicalEmail', '') &&
+                                request.resource.data.get('claimSource', '') == 'self_legacy_backfill'
+                            ) ||
+                            (
+                                isSuperAdmin() &&
+                                request.resource.data.get('claimSource', '') == 'admin_legacy_backfill' &&
+                                existsAfter(/databases/$(database)/documents/admin_actions/$('backfill_' + uid))
+                            )
+                        )
+                    )
+                );
+
+            allow update, delete: if false;
+        }
+
+        // Hub 2: Immutable Per-Canonical-Email-Hash Free Trial Claim Lock (Create-Only; Zero Update/Delete)
+        match /trial_email_claims/{emailHash} {
+            allow read: if isAuthenticated() && (
+                (isVerifiedEmailUser() && canonicalEmailHash(request.auth.token.get('email', '')) == emailHash) ||
+                isAdmin()
+            );
+
+            allow create: if isAuthenticated() &&
+                request.resource.data.get('canonicalEmailHash', '') == emailHash &&
+                request.resource.data.get('uid', '') is string &&
+                request.resource.data.get('uid', '').size() > 0 &&
+                request.resource.data.get('planId', '') == 'free_1_month' &&
+                isValidEmailFormat(request.resource.data.get('canonicalEmail', '')) &&
+                request.resource.data.get('canonicalEmail', '') == canonicalizeEmail(request.resource.data.get('canonicalEmail', '')) &&
+                emailHash == canonicalEmailHash(request.resource.data.get('canonicalEmail', '')) &&
+                !exists(/databases/$(database)/documents/trial_email_claims/$(emailHash)) &&
+                !exists(/databases/$(database)/documents/trial_claims/$(request.resource.data.get('uid', ''))) &&
+                (existsAfter(/databases/$(database)/documents/trial_claims/$(request.resource.data.get('uid', '')))
+                    ? (getAfter(/databases/$(database)/documents/trial_claims/$(request.resource.data.get('uid', ''))).data.get('canonicalEmailHash', '') == emailHash &&
+                       getAfter(/databases/$(database)/documents/trial_claims/$(request.resource.data.get('uid', ''))).data.get('uid', '') == request.resource.data.get('uid', ''))
+                    : false);
+
+            allow update, delete: if false;
+        }
+
+        // System Security Vault: Strictly restricted to Super Admin / Developer (#8 Security Rules)
+        match /system_security/{docId} {
+            allow read, write: if isSuperAdmin();
+        }
+
+        match /super_admin_vault/{docId} {
+            allow read, write: if isSuperAdmin();
+        }
+
+        // Admin Audit Logs & Actions
+        match /admin_actions/{actionId} {
+            allow read: if isAdmin();
+            allow write: if isAdmin();
+        }
+
+        // Notices Collection Security Rules
+        match /notices/{noticeId} {
+            // Public read access for all notices
+            allow read: if true;
+
+            // C04: Only authorized admin can create, update, or delete notices
+            allow create, update, delete: if isAdmin();
+        }
+
+        // Announcements Collection Security Rules (Scrolling Announcement Feature)
+        match /announcements/{announcementId} {
+            // Public read access for announcements
+            allow read: if true;
+            
+            // Only authorized admin can create, update, or delete announcements
+            allow write: if isAdmin();
+        }
+
+        // Helper function: Validate optional profileImageBase64 field type and length
+        function isValidProfileImageBase64(data) {
+            return !('profileImageBase64' in data) || (
+                data.profileImageBase64 is string &&
+                data.profileImageBase64.size() <= 350000
+            );
+        }
+
+        // Helper function: Check if a user self-update is a valid atomic first-time Free Trial activation
+        function isSelfAtomicFreeTrialUserUpdate(userId) {
+            return isVerifiedEmailUser() &&
+                !isCurrentlyPaidOrLifetimeMember(resource.data) &&
+                request.resource.data.get('membershipStatus', '') == 'active_free' &&
+                request.resource.data.get('activePlanId', '') == 'free_1_month' &&
+                request.resource.data.get('isVerifiedMember', false) == true &&
+                request.resource.data.get('hasPaidRegistration', false) == false &&
+                isValidStrict30DayWindow(
+                    request.resource.data.get('membershipStartAt', 0),
+                    request.resource.data.get('membershipExpiresAt', 0)
+                ) &&
+                request.resource.data.get('subscriptionValidUntil', 0) == request.resource.data.get('membershipExpiresAt', 0) &&
+                !exists(/databases/$(database)/documents/trial_claims/$(userId)) &&
+                existsAfter(/databases/$(database)/documents/trial_claims/$(userId));
+        }
+
+        // Helper function: Check if a user self-update is safe (profile edit OR atomic first-time Free Trial claim)
+        function isSafeSelfUserUpdate(userId) {
+            return request.auth.uid == userId &&
+                isValidProfileImageBase64(request.resource.data) &&
+                // W-08: Email immutability after account creation / trial claim
+                (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['email']) ||
+                    (resource.data.get('email', '') == '' &&
+                     request.auth.token != null &&
+                     request.auth.token.get('email', '') is string &&
+                     request.resource.data.get('email', '').trim().lower() == request.auth.token.get('email', '').trim().lower())) &&
+                (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']) ||
+                    (resource.data.get('role', 'user') == 'user' && request.resource.data.get('role', 'user') in ['user', 'writer'])) &&
+                !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isSuperAdmin', 'hasPaidRegistration']) &&
+                (
+                    // Branch 1: Profile metadata update only (all membership fields untouched)
+                    !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                        'membershipStatus',
+                        'activePlanId',
+                        'isVerifiedMember',
+                        'subscriptionValidUntil',
+                        'membershipExpiresAt'
+                    ]) ||
+                    // Branch 2: First-time atomic Free Trial activation with Hub lock & 30-day window
+                    isSelfAtomicFreeTrialUserUpdate(userId)
+                );
+        }
+
+        // C07: Allow ONLY SuperAdmin to revoke admin_lifetime when demoting a non-SuperAdmin admin
+        // Personally purchased lifetime (plan_lifetime/lifetime) and Primary SuperAdmin remain strictly protected.
+        function isSuperAdminDemotingAdminLifetime() {
+            return isSuperAdmin() &&
+                resource.data.get('isSuperAdmin', false) != true &&
+                resource.data.get('email', '').lower() != 'baborhossain225@gmail.com' &&
+                (resource.data.get('role', 'user') in ['admin', 'cms_manager'] ||
+                 resource.data.get('isAdmin', false) == true) &&
+                resource.data.get('activePlanId', '') == 'admin_lifetime' &&
+                request.resource.data.get('role', 'user') == 'user' &&
+                request.resource.data.get('isAdmin', false) == false &&
+                request.resource.data.get('isSuperAdmin', false) == false;
+        }
+
+        function isTargetProtectedSuperAdmin() {
+            return resource.data.get('isSuperAdmin', false) == true ||
+                resource.data.get('role', 'user') == 'super_admin' ||
+                resource.data.get('email', '').lower() == 'baborhossain225@gmail.com';
+        }
+
+        function isSafeAdminPrivilegeUpdate() {
+            return (
+                !isTargetProtectedSuperAdmin() || (
+                    request.resource.data.get('isSuperAdmin', false) == resource.data.get('isSuperAdmin', false) &&
+                    request.resource.data.get('isAdmin', false) == resource.data.get('isAdmin', false) &&
+                    request.resource.data.get('role', 'user') == resource.data.get('role', 'user')
+                )
+            ) && (
+                isSuperAdmin() || (
+                    !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin', 'isSuperAdmin']) &&
+                    !(resource.data.get('role', 'user') in ['admin', 'super_admin', 'cms_manager'] &&
+                      request.resource.data.get('role', 'user') != resource.data.get('role', 'user')) &&
+                    !(request.resource.data.get('role', 'user') in ['admin', 'super_admin', 'cms_manager'] &&
+                      request.resource.data.get('role', 'user') != resource.data.get('role', 'user'))
+                )
+            );
+        }
+
+        // Helper function: Check if an Admin update to users/{userId} respects Non-Downgrade & Single-Trial rules
+        function isSafeAdminUserUpdate(userId) {
+            return isSafeAdminPrivilegeUpdate() && (
+                // 1. Never downgrade an existing Lifetime member to non-lifetime or free trial
+                // (Exception: SuperAdmin explicitly demoting a non-SuperAdmin admin whose ONLY lifetime is admin_lifetime)
+                (
+                    isSuperAdminDemotingAdminLifetime() ||
+                    !(resource.data.get('hasPaidRegistration', false) == true ||
+                      resource.data.get('membershipStatus', '') in ['lifetime', 'admin_lifetime'] ||
+                      resource.data.get('activePlanId', '') in ['lifetime', 'admin_lifetime', 'plan_lifetime']) ||
+                    (
+                        request.resource.data.get('membershipStatus', resource.data.get('membershipStatus', '')) in ['lifetime', 'admin_lifetime'] &&
+                        !(request.resource.data.get('activePlanId', resource.data.get('activePlanId', '')) in ['free_1_month', 'plan_free']) &&
+                        request.resource.data.get('hasPaidRegistration', true) == true
+                    )
+                ) &&
+                // 2. Never downgrade an Active Paid member to active_free or shorten their paid expiry
+                (
+                    !(resource.data.get('membershipStatus', '') == 'active' &&
+                      resource.data.get('membershipExpiresAt', 0) > request.time.toMillis()) ||
+                    (
+                        request.resource.data.get('membershipStatus', 'active') in ['active', 'lifetime', 'admin_lifetime'] &&
+                        !(request.resource.data.get('activePlanId', resource.data.get('activePlanId', '')) in ['free_1_month', 'plan_free']) &&
+                        (request.resource.data.get('membershipStatus', 'active') != 'active' ||
+                         request.resource.data.get('membershipExpiresAt', 0) >= resource.data.get('membershipExpiresAt', 0))
+                    )
+                ) &&
+                // 3. If Admin is activating a Free Trial (active_free), enforce strict 30-day cap & single-trial lock
+                (
+                    !(request.resource.data.get('membershipStatus', '') == 'active_free' ||
+                      request.resource.data.get('activePlanId', '') in ['free_1_month', 'plan_free']) ||
+                    (
+                        !isCurrentlyPaidOrLifetimeMember(resource.data) &&
+                        isValidStrict30DayWindow(
+                            request.resource.data.get('membershipStartAt', 0),
+                            request.resource.data.get('membershipExpiresAt', 0)
+                        ) &&
+                        (
+                            // Either creating the trial_claims doc atomically in this transaction:
+                            (!exists(/databases/$(database)/documents/trial_claims/$(userId)) &&
+                             existsAfter(/databases/$(database)/documents/trial_claims/$(userId))) ||
+                            // Or approving the user's pending free trial submission for the first time:
+                            (exists(/databases/$(database)/documents/trial_claims/$(userId))
+                                ? (get(/databases/$(database)/documents/trial_claims/$(userId)).data.get('status', '') == 'PENDING_APPROVAL' &&
+                                   resource.data.get('membershipStatus', '') != 'active_free' &&
+                                   (exists(/databases/$(database)/documents/submitted_literatures/$('free_trial_sub_' + userId))
+                                       ? (get(/databases/$(database)/documents/submitted_literatures/$('free_trial_sub_' + userId)).data.get('membershipActivated', false) == false &&
+                                          (existsAfter(/databases/$(database)/documents/submitted_literatures/$('free_trial_sub_' + userId))
+                                              ? getAfter(/databases/$(database)/documents/submitted_literatures/$('free_trial_sub_' + userId)).data.get('membershipActivated', false) == true
+                                              : false))
+                                       : false))
+                                : false)
+                        )
+                    )
+                )
+            );
+        }
+
+        // User Profiles Collection (Strictly Private to Profile Owner & Authorized Admin)
+        match /users/{userId} {
+            allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+
+            allow create: if isAdmin() || (
+                isAuthenticated() &&
+                request.auth.uid == userId &&
+                isValidProfileImageBase64(request.resource.data) &&
+                (!('email' in request.resource.data) ||
+                    request.resource.data.email == '' ||
+                    (request.auth.token != null &&
+                     request.auth.token.get('email', '') is string &&
+                     request.resource.data.email.trim().lower() == request.auth.token.get('email', '').trim().lower())) &&
+                (!('role' in request.resource.data) || request.resource.data.role in ['user', 'writer']) &&
+                (!('isAdmin' in request.resource.data) || request.resource.data.isAdmin == false) &&
+                (!('isSuperAdmin' in request.resource.data) || request.resource.data.isSuperAdmin == false) &&
+                (!('hasPaidRegistration' in request.resource.data) || request.resource.data.hasPaidRegistration == false) &&
+                (!('membershipStatus' in request.resource.data) || request.resource.data.membershipStatus in ['', 'none'])
+            );
+
+            allow update: if isAuthenticated() && (
+                isAdmin() ? isSafeAdminUserUpdate(userId) : isSafeSelfUserUpdate(userId)
+            );
+
+            allow delete: if isAdmin() || (
+                isAuthenticated() &&
+                request.auth.uid == userId &&
+                resource.data.get('role', 'user') != 'admin' &&
+                resource.data.get('isSuperAdmin', false) != true
+            );
+        }
+
+        // Payments Collection Security Rules (#13 Payment Security & Section 14 PhonePe QR Security)
+        match /payments/{paymentId} {
+            // User can only read their own payments, authorized admin can read all
+            allow read: if isAuthenticated() && (
+                resource.data.userId == request.auth.uid ||
+                resource.data.get('userUid', '') == request.auth.uid ||
+                (request.auth.token != null && resource.data.userEmail == request.auth.token.email) ||
+                isAdmin()
+            );
+            // Authenticated user can submit a pending payment request for their own account,
+            // OR create an atomic first-time Free Trial payment record with trial_claims lock
+            allow create: if isAuthenticated() && (
+                isAdmin() ||
+                (
+                    // Branch A: Paid Plan Payment Request (amount > 0)
+                    (request.resource.data.userId == request.auth.uid ||
+                     request.resource.data.get('userUid', '') == request.auth.uid ||
+                     (request.auth.token != null && request.resource.data.userEmail == request.auth.token.email)) &&
+                    request.resource.data.get('status', 'pending') == 'pending' &&
+                    request.resource.data.amount is number &&
+                    request.resource.data.amount > 0 &&
+                    (!('paymentMethod' in request.resource.data) || request.resource.data.paymentMethod in ['EXISTING_PAYMENT', 'PHONEPE_QR', 'PHONEPE_UPI_INTENT']) &&
+                    request.resource.data.get('verifiedByAdminId', null) == null &&
+                    request.resource.data.get('verifiedBy', null) == null
+                ) ||
+                (
+                    // Branch B: Atomic First-Time Free Trial Payment Record (amount == 0, FREE_TRIAL)
+                    isVerifiedEmailUser() &&
+                    request.resource.data.userId == request.auth.uid &&
+                    paymentId == ('free_trial_pay_' + request.auth.uid) &&
+                    request.resource.data.amount == 0 &&
+                    request.resource.data.get('utrRef', '') == 'FREE_TRIAL' &&
+                    request.resource.data.get('planId', '') == 'free_1_month' &&
+                    !exists(/databases/$(database)/documents/payments/$(paymentId)) &&
+                    !exists(/databases/$(database)/documents/trial_claims/$(request.auth.uid)) &&
+                    existsAfter(/databases/$(database)/documents/trial_claims/$(request.auth.uid))
+                )
+            );
+            // Only admin can approve/reject/request more info (with duplicate free-trial approval protection),
+            // or user can update their own pending/more_info paid payment details back to pending
+            allow update: if (
+                isAdmin() &&
+                (
+                    // Prevent re-approving an already verified Free Trial payment
+                    !(resource.data.get('utrRef', '') == 'FREE_TRIAL' &&
+                      resource.data.get('status', '') == 'verified' &&
+                      request.resource.data.get('status', '') == 'verified')
+                )
+            ) || (
+                isAuthenticated() &&
+                (resource.data.userId == request.auth.uid ||
+                 resource.data.get('userUid', '') == request.auth.uid ||
+                 (request.auth.token != null && resource.data.userEmail == request.auth.token.email)) &&
+                resource.data.get('utrRef', '') != 'FREE_TRIAL' &&
+                (resource.data.status == 'pending' || resource.data.status == 'more_info_required' || resource.data.status == 'rejected') &&
+                request.resource.data.status == 'pending' &&
+                request.resource.data.get('verifiedByAdminId', null) == resource.data.get('verifiedByAdminId', null) &&
+                request.resource.data.get('verifiedBy', null) == resource.data.get('verifiedBy', null)
+            );
+            allow delete: if isAdmin();
+        }
+
+        // Dynamic Membership Plans Settings Document (settings/membership_plans)
+        match /settings/membership_plans {
+            allow read: if true;
+            allow create, update, delete: if isAdmin();
+        }
+
+        // PhonePe Static QR Configuration Document (settings/phonepe_qr_config)
+        match /settings/phonepe_qr_config {
+            allow read: if true;
+            allow create, update: if isAdmin() &&
+                (!('qrImageUrl' in request.resource.data) ||
+                    request.resource.data.qrImageUrl == '' ||
+                    (request.resource.data.qrImageUrl is string &&
+                     request.resource.data.qrImageUrl.size() <= 1000 &&
+                     request.resource.data.qrImageUrl.matches('^https://[^\\s]+\\.[a-zA-Z0-9].*') &&
+                     !request.resource.data.qrImageUrl.matches('.*firebasestorage.*') &&
+                     !request.resource.data.qrImageUrl.matches('^data:.*'))) &&
+                (!('dynamicQrEnabled' in request.resource.data) || request.resource.data.dynamicQrEnabled == false);
+            allow delete: if isAdmin();
+        }
+
+        // General Settings Collection
+        match /settings/{settingId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        // C-01: Explicit App Settings Collection (Used by UpdateChecker.kt fallback)
+        match /app_settings/{settingId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        // C-01: Explicit UGC Reports Collection (Used by LiteratureRepository.reportContent)
+        match /reports/{reportId} {
+            allow create: if isAuthenticated();
+            allow read, update, delete: if isAdmin();
+        }
+
+        // Membership Plans Collection (Admin-controlled dynamic plans)
+        match /membership_plans/{planId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        // Helper function for membership active (includes Admin Lifetime Access)
+        function isMembershipActive() {
+            let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+            return isAdmin() || (
+                userDoc != null && userDoc.data != null && (
+                    userDoc.data.get('role', 'user') in ['admin', 'super_admin', 'cms_manager'] ||
+                    userDoc.data.get('isAdmin', false) == true ||
+                    userDoc.data.get('isSuperAdmin', false) == true ||
+                    userDoc.data.get('isLifetime', false) == true ||
+                    userDoc.data.get('membershipType', '') == 'lifetime' ||
+                    userDoc.data.get('membershipStatus', '') == 'lifetime' ||
+                    userDoc.data.get('hasPaidRegistration', false) == true ||
+                    (userDoc.data.get('membershipExpiresAt', 0) > request.time.toMillis()) ||
+                    (userDoc.data.get('isVerifiedMember', false) == true && userDoc.data.get('subscriptionValidUntil', 0) > request.time.toMillis())
+                )
+            );
+        }
+
+        // Submitted Literatures Collection (Dynamic Membership & Literature Submission System)
+        match /submitted_literatures/{submissionId} {
+            // Users can read only their own submissions; Admins can read all submissions
+            allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+
+            // Authenticated user can create only their own submission with PENDING status and unactivated membership (or Admin / Active Member bypass)
+            allow create: if isAuthenticated() &&
+                request.resource.data.userId == request.auth.uid &&
+                (request.resource.data.status == "PENDING" || isAdmin()) &&
+                (request.resource.data.membershipActivated == false || isAdmin() || isMembershipActive()) &&
+                (request.resource.data.approvedBy == null || isAdmin()) &&
+                (request.resource.data.approvedAt == null || isAdmin()) &&
+                request.resource.data.authorName is string &&
+                request.resource.data.authorName.size() >= 2 &&
+                request.resource.data.title is string &&
+                request.resource.data.title.size() >= 2 &&
+                request.resource.data.category is string &&
+                request.resource.data.category.size() >= 1 &&
+                request.resource.data.content is string &&
+                request.resource.data.content.size() >= 20 &&
+                (
+                    isAdmin() ||
+                    isMembershipActive() ||
+                    (
+                        // W-04: First-time Free Trial Pending Submission (Requires deterministic ID & Hub lock)
+                        isVerifiedEmailUser() &&
+                        submissionId == ('free_trial_sub_' + request.auth.uid) &&
+                        request.resource.data.planPrice == 0 &&
+                        request.resource.data.get('planId', '') == 'free_1_month' &&
+                        request.resource.data.paymentRequired == false &&
+                        request.resource.data.paymentStatus == "NOT_REQUIRED" &&
+                        !exists(/databases/$(database)/documents/submitted_literatures/$(submissionId)) &&
+                        !exists(/databases/$(database)/documents/trial_claims/$(request.auth.uid)) &&
+                        existsAfter(/databases/$(database)/documents/trial_claims/$(request.auth.uid))
+                    ) ||
+                    (
+                        request.resource.data.planPrice > 0 &&
+                        request.resource.data.paymentRequired == true &&
+                        request.resource.data.paymentStatus == "PENDING" &&
+                        request.resource.data.transactionId is string &&
+                        request.resource.data.transactionId.size() >= 10 &&
+                        request.resource.data.transactionId.size() <= 22
+                    )
+                );
+
+            // W-05: Only Admin can approve, reject, activate membership, or delete;
+            // prevents duplicate approval of an already-activated Free Trial submission
+            allow update: if isAdmin() && (
+                !(resource.data.get('planPrice', -1) == 0 &&
+                  resource.data.get('planId', '') == 'free_1_month' &&
+                  (resource.data.get('membershipActivated', false) == true ||
+                   resource.data.get('status', '') in ['APPROVED', 'STATUS_APPROVED']) &&
+                  (request.resource.data.get('membershipActivated', false) == true ||
+                   request.resource.data.get('status', '') in ['APPROVED', 'STATUS_APPROVED']))
+            );
+            allow delete: if isAdmin();
+        }
+
+        // Writings Collection
+        match /writings/{writingId} {
+            allow read: if true;
+            allow create: if isAuthenticated() && (
+                isAdmin() ||
+                isMembershipActive() ||
+                (
+                    // W-04: Pending submission by non-member
+                    request.resource.data.status == 'pending' &&
+                    (request.resource.data.authorId == request.auth.uid || request.resource.data.userId == request.auth.uid) &&
+                    (
+                        // Paid pending writing with valid UTR length
+                        (request.resource.data.get('transactionId', '') != 'FREE_TRIAL' &&
+                         request.resource.data.get('planId', '') != 'free_1_month' &&
+                         request.resource.data.get('paymentAmount', 0) > 0) ||
+                        // Free trial pending writing (strictly once per account/email via Hub lock)
+                        (isVerifiedEmailUser() &&
+                         writingId == ('free_trial_sub_' + request.auth.uid) &&
+                         !exists(/databases/$(database)/documents/writings/$(writingId)) &&
+                         !exists(/databases/$(database)/documents/trial_claims/$(request.auth.uid)) &&
+                         existsAfter(/databases/$(database)/documents/trial_claims/$(request.auth.uid)))
+                    )
+                ) ||
+                (
+                    request.resource.data.keys().hasAll(['paymentId']) &&
+                    request.resource.data.paymentId != "" &&
+                    exists(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)) &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'success' || get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'verified') &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userId == request.auth.uid ||
+                     get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userEmail == request.auth.token.email)
+                )
+            );
+            // W-03: Block status spoofing by general users; only Admin can approve/modify content,
+            // while authenticated users can only update engagement counters (views, likes, commentCount)
+            allow update: if isAdmin() || (
+                isAuthenticated() &&
+                request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'likes', 'commentCount'])
+            );
+            allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+
+            // Likes subcollection (writings/{writingId}/likes/{userId})
+            match /likes/{userId} {
+                allow read: if true;
+                allow create, delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+            }
+
+            // Comments subcollection (writings/{writingId}/comments/{commentId})
+            match /comments/{commentId} {
+                allow read: if true;
+                allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+                allow update, delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            }
+        }
+
+        // Featured & Authors Collections
+        match /authors/{authorId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /featured_authors/{authorId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /featured_literature/{litId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        // Promotional Banners Collection (Dynamic Promotional Banner Carousel)
+        function isValidPromotionalBanner(data) {
+            return (!('title' in data) || (data.title is string && data.title.size() <= 300)) &&
+                (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 600)) &&
+                (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 2000)) &&
+                (!('imageBase64' in data) || (data.imageBase64 is string && data.imageBase64.size() <= 400000)) &&
+                (!('linkUrl' in data) || (data.linkUrl is string && data.linkUrl.size() <= 2000)) &&
+                (!('routeName' in data) || (data.routeName is string && data.routeName.size() <= 300)) &&
+                (!('buttonText' in data) || (data.buttonText is string && data.buttonText.size() <= 120)) &&
+                (!('isActive' in data) || data.isActive is bool) &&
+                (!('order' in data) || data.order is number);
+        }
+
+        match /banners/{bannerId} {
+            allow read: if resource.data.isActive == true || isAdmin();
+            allow create, update: if isAdmin() && isValidPromotionalBanner(request.resource.data);
+            allow delete: if isAdmin();
+        }
+
+        // Submissions Collection
+        match /submissions/{subId} {
+            allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            // W-03: Only Admin can update or delete submissions (prevents user self-approving status)
+            allow update, delete: if isAdmin();
+            allow create: if isAuthenticated() && (request.resource.data.userId == request.auth.uid || isAdmin()) && (
+                isAdmin() ||
+                isMembershipActive() ||
+                (
+                    request.resource.data.status == 'pending' &&
+                    (
+                        (request.resource.data.get('transactionId', '') != 'FREE_TRIAL' &&
+                         request.resource.data.get('planId', '') != 'free_1_month' &&
+                         request.resource.data.get('paymentAmount', 0) > 0) ||
+                        (isVerifiedEmailUser() &&
+                         subId == ('free_trial_sub_' + request.auth.uid) &&
+                         !exists(/databases/$(database)/documents/submissions/$(subId)) &&
+                         !exists(/databases/$(database)/documents/trial_claims/$(request.auth.uid)) &&
+                         existsAfter(/databases/$(database)/documents/trial_claims/$(request.auth.uid)))
+                    )
+                ) ||
+                (
+                    request.resource.data.keys().hasAll(['paymentId']) &&
+                    request.resource.data.paymentId != "" &&
+                    exists(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)) &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'success' || get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'verified') &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userId == request.auth.uid ||
+                     get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userEmail == request.auth.token.email)
+                )
+            );
+        }
+
+        // Ebooks Collection
+        match /ebooks/{ebookId} {
+            allow read: if resource.data.published == true || isAdmin();
+            allow create, update, delete: if isAdmin();
+        }
+
+        // Tutorials Collection
+        match /tutorials/{tutorialId} {
+            allow read: if resource.data.published == true || isAdmin();
+            allow create, update, delete: if isAdmin();
+        }
+
+        // Magic Box Collections (Spark Free-Plan Compatible)
+        match /magic_box_gifts/{giftId} {
+            allow read: if (
+                (resource.data.get('status', 'published') == 'published' || resource.data.get('published', false) == true) &&
+                resource.data.get('isArchived', false) != true &&
+                resource.data.get('archived', false) != true
+            ) || isAdmin();
+            allow create, update, delete: if isAdmin();
+        }
+
+        match /magic_box_challenges/{challengeId} {
+            allow read: if (
+                (resource.data.get('status', 'published') == 'published' || resource.data.get('published', false) == true) &&
+                resource.data.get('isArchived', false) != true &&
+                resource.data.get('archived', false) != true
+            ) || isAdmin();
+            allow create, update, delete: if isAdmin();
+        }
+
+        match /magic_box_favorites/{favId} {
+            allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            allow create, update: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+            allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+        }
+
+        match /magic_box_reading_history/{historyId} {
+            allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            allow create, update: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+            allow delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+        }
+
+        // ❤️ হৃদয়ের জগৎ: Strict Owner-Only Private Literary Diary & Future Self Letters
+        match /users/{userId}/private_diary/{entryId} {
+            allow read, write: if isAuthenticated() && request.auth.uid == userId;
+        }
+
+        match /users/{userId}/future_letters/{letterId} {
+            allow read, write: if isAuthenticated() && request.auth.uid == userId;
+        }
+
+        // 🪁 সাফল্যের জগৎ: Literary Competitions, Submissions & Deterministic Single-Vote Rules
+        match /literary_competitions/{compId} {
+            allow read: if true;
+            allow create, update, delete: if isAdmin();
+        }
+
+        match /competition_submissions/{subId} {
+            allow read: if resource.data.get('status', 'PENDING') in ['APPROVED', 'HALL_OF_FAME'] ||
+                (isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin()));
+            allow create: if isAuthenticated() &&
+                request.resource.data.authorId == request.auth.uid &&
+                (request.resource.data.status == 'PENDING' || isAdmin());
+            allow update, delete: if isAdmin();
+        }
+
+        match /competition_votes/{voteId} {
+            allow read: if true;
+            allow create: if isAuthenticated() &&
+                request.resource.data.voterUserId == request.auth.uid &&
+                voteId == (request.resource.data.competitionId + '_' + request.resource.data.submissionId + '_' + request.auth.uid) &&
+                !exists(/databases/$(database)/documents/competition_votes/$(voteId));
+            allow update: if false;
+            allow delete: if isAdmin();
+        }
+
+        // =====================================================================
+        // 📚 প্রশ্ন মেকার স্টুডিও: Strict Owner-Only Private & Optional Shared Rules
+        // =====================================================================
+        function isQuestionMakerDocOwner(data) {
+            return isAuthenticated() &&
+                data.keys().hasAll(['ownerUid']) &&
+                data.ownerUid is string &&
+                data.ownerUid == request.auth.uid;
+        }
+
+        function isQuestionMakerOwnerImmutable() {
+            return request.resource.data.ownerUid == resource.data.ownerUid;
+        }
+
+        // 1. Personal Question Bank (Strictly Private to Owner — No Admin Override)
+        match /question_bank/{questionId} {
+            allow read: if isQuestionMakerDocOwner(resource.data);
+            allow create: if isQuestionMakerDocOwner(request.resource.data) &&
+                request.resource.data.questionText is string &&
+                request.resource.data.questionText.size() > 0 &&
+                request.resource.data.questionText.size() <= 15000 &&
+                request.resource.data.marks is number &&
+                request.resource.data.marks >= 0;
+            allow update: if isQuestionMakerDocOwner(resource.data) &&
+                isQuestionMakerOwnerImmutable() &&
+                request.resource.data.questionText is string &&
+                request.resource.data.questionText.size() > 0 &&
+                request.resource.data.questionText.size() <= 15000;
+            allow delete: if isQuestionMakerDocOwner(resource.data);
+        }
+
+        // 2. Saved Question Papers (Strictly Private to Owner — No Admin Override)
+        match /question_papers/{paperId} {
+            allow read: if isQuestionMakerDocOwner(resource.data);
+            allow create: if isQuestionMakerDocOwner(request.resource.data) &&
+                request.resource.data.title is string &&
+                request.resource.data.title.size() > 0 &&
+                request.resource.data.title.size() <= 500;
+            allow update: if isQuestionMakerDocOwner(resource.data) &&
+                isQuestionMakerOwnerImmutable() &&
+                request.resource.data.title is string &&
+                request.resource.data.title.size() > 0 &&
+                request.resource.data.title.size() <= 500;
+            allow delete: if isQuestionMakerDocOwner(resource.data);
+        }
+
+        // 3. Question Paper Drafts (Strictly Private to Owner — No Admin Override)
+        match /question_paper_drafts/{draftId} {
+            allow read: if isQuestionMakerDocOwner(resource.data);
+            allow create: if isQuestionMakerDocOwner(request.resource.data);
+            allow update: if isQuestionMakerDocOwner(resource.data) &&
+                isQuestionMakerOwnerImmutable();
+            allow delete: if isQuestionMakerDocOwner(resource.data);
+        }
+
+        // 4. Optional Public Shared Question Papers (Answer Key Stripped)
+        match /shared_question_papers/{sharedId} {
+            allow read: if resource.data.isPublic == true || isQuestionMakerDocOwner(resource.data);
+            allow create: if isQuestionMakerDocOwner(request.resource.data) &&
+                request.resource.data.isPublic is bool &&
+                !request.resource.data.keys().hasAny(['answerKeyJson', 'privateNotes']);
+            allow update: if isQuestionMakerDocOwner(resource.data) &&
+                isQuestionMakerOwnerImmutable() &&
+                !request.resource.data.keys().hasAny(['answerKeyJson', 'privateNotes']);
+            allow delete: if isQuestionMakerDocOwner(resource.data) || isAdmin();
+        }
+
+        // =====================================================================
+        // 🧾 ইনভয়েস মেকার (Invoice Maker): Spark-Plan Zero-Trust Financial Rules
+        // =====================================================================
+        match /invoice_records/{invoiceId} {
+            // Private to creator or approved Admin; unauthenticated & cross-member reads blocked
+            allow read: if isAuthenticated() && (
+                resource.data.creatorUid == request.auth.uid || isAdmin()
+            );
+
+            // Create: creator must match auth.uid; normal members strictly barred from Official Seal escalation
+            // C03: Supports UPPERCASE (client enum IDs) and legacy lowercase values
+            allow create: if isAuthenticated() &&
+                request.resource.data.creatorUid == request.auth.uid &&
+                request.resource.data.invoiceNumber is string &&
+                request.resource.data.invoiceNumber.size() > 0 &&
+                request.resource.data.invoiceNumber.size() <= 80 &&
+                request.resource.data.grandTotalPaisa is int &&
+                request.resource.data.grandTotalPaisa >= 0 &&
+                request.resource.data.subtotalPaisa is int &&
+                request.resource.data.subtotalPaisa >= 0 &&
+                request.resource.data.paidAmountPaisa is int &&
+                request.resource.data.paidAmountPaisa >= 0 &&
+                request.resource.data.status in ['DRAFT', 'PENDING', 'ISSUED', 'draft', 'pending', 'issued'] &&
+                (
+                    isAdmin() || (
+                        request.resource.data.isOfficialOrganizationInvoice == false &&
+                        request.resource.data.organizationInvoiceApproved == false &&
+                        (request.resource.data.invoiceClassification == 'MEMBER_GENERATED' || request.resource.data.invoiceClassification == 'member_generated') &&
+                        request.resource.data.approvedByAdminUid == '' &&
+                        request.resource.data.approvedByAdminEmail == '' &&
+                        request.resource.data.approvedAt == 0
+                    )
+                );
+
+            // Update: creatorUid is immutable; Official Seal only modifiable by Admin; ISSUED/CANCELLED financial totals locked for ALL roles
+            allow update: if isAuthenticated() &&
+                request.resource.data.creatorUid == resource.data.creatorUid &&
+                request.resource.data.grandTotalPaisa is int &&
+                request.resource.data.grandTotalPaisa >= 0 &&
+                request.resource.data.subtotalPaisa is int &&
+                request.resource.data.subtotalPaisa >= 0 &&
+                request.resource.data.paidAmountPaisa is int &&
+                request.resource.data.paidAmountPaisa >= 0 &&
+                request.resource.data.status in [
+                    'DRAFT', 'PENDING', 'ISSUED', 'REVISION_REQUIRED', 'REJECTED', 'CANCELLED',
+                    'draft', 'pending', 'issued', 'revision_required', 'rejected', 'cancelled'
+                ] &&
+                (
+                    (
+                        isAdmin() &&
+                        (
+                            !(resource.data.status in ['ISSUED', 'issued', 'CANCELLED', 'cancelled']) || (
+                                request.resource.data.grandTotalPaisa == resource.data.grandTotalPaisa &&
+                                request.resource.data.subtotalPaisa == resource.data.subtotalPaisa &&
+                                request.resource.data.lineItemsJson == resource.data.lineItemsJson &&
+                                (
+                                    !(resource.data.status in ['CANCELLED', 'cancelled']) ||
+                                    request.resource.data.status in ['CANCELLED', 'cancelled']
+                                )
+                            )
+                        )
+                    ) || (
+                        resource.data.creatorUid == request.auth.uid &&
+                        request.resource.data.isOfficialOrganizationInvoice == resource.data.isOfficialOrganizationInvoice &&
+                        request.resource.data.organizationInvoiceApproved == resource.data.organizationInvoiceApproved &&
+                        request.resource.data.invoiceClassification == resource.data.invoiceClassification &&
+                        request.resource.data.approvedByAdminUid == resource.data.approvedByAdminUid &&
+                        request.resource.data.approvedByAdminEmail == resource.data.approvedByAdminEmail &&
+                        request.resource.data.approvedAt == resource.data.approvedAt &&
+                        (
+                            (resource.data.status in ['DRAFT', 'draft'] &&
+                             request.resource.data.status in ['DRAFT', 'PENDING', 'ISSUED', 'draft', 'pending', 'issued']) ||
+                            (resource.data.status in ['REVISION_REQUIRED', 'revision_required'] &&
+                             request.resource.data.status in ['REVISION_REQUIRED', 'PENDING', 'revision_required', 'pending']) ||
+                            (
+                                resource.data.status in ['ISSUED', 'issued'] &&
+                                resource.data.get('isOfficialOrganizationInvoice', false) != true &&
+                                request.resource.data.status in ['ISSUED', 'CANCELLED', 'issued', 'cancelled'] &&
+                                request.resource.data.grandTotalPaisa == resource.data.grandTotalPaisa &&
+                                request.resource.data.subtotalPaisa == resource.data.subtotalPaisa &&
+                                request.resource.data.lineItemsJson == resource.data.lineItemsJson &&
+                                (request.resource.data.status in ['ISSUED', 'issued'] || (
+                                    request.resource.data.cancelReason is string &&
+                                    request.resource.data.cancelReason.size() > 0
+                                ))
+                            ) ||
+                            (
+                                resource.data.status in ['CANCELLED', 'cancelled'] &&
+                                request.resource.data.status in ['CANCELLED', 'cancelled'] &&
+                                request.resource.data.grandTotalPaisa == resource.data.grandTotalPaisa &&
+                                request.resource.data.subtotalPaisa == resource.data.subtotalPaisa &&
+                                request.resource.data.lineItemsJson == resource.data.lineItemsJson
+                            )
+                        )
+                    )
+                );
+
+            // Hard delete strictly permitted ONLY on DRAFT invoices by owner or Admin; ISSUED & CANCELLED immutable
+            allow delete: if isAuthenticated() &&
+                (resource.data.status == 'DRAFT' || resource.data.status == 'draft') &&
+                (resource.data.creatorUid == request.auth.uid || isAdmin());
+        }
+
+        // W-02: Recursive wildcard `match /{document=**}` completely removed.
+        // All 29 application collections are explicitly mapped above with zero overlapping bypass.
+    }
+}

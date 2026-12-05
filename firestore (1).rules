@@ -1,0 +1,206 @@
+rules_version = '2';
+service cloud.firestore {
+    match /databases/{database}/documents {
+
+        // Helper function: Check if request is authenticated
+        function isAuthenticated() {
+            return request.auth != null;
+        }
+
+        // Helper function: Check if current user is an authorized admin
+        function isAdmin() {
+            return isAuthenticated() && (
+                (request.auth.token != null && request.auth.token.email != null && request.auth.token.email.lower() == 'baborhossain225@gmail.com') ||
+                (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+                 (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' || 
+                  get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuperAdmin == true))
+            );
+        }
+
+        // Helper function: Check if current user is specifically Super Admin / Developer
+        function isSuperAdmin() {
+            return isAuthenticated() && (
+                (request.auth.token != null && request.auth.token.email != null && request.auth.token.email.lower() == 'baborhossain225@gmail.com') ||
+                (request.auth.token != null && request.auth.token.superAdmin == true) ||
+                (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
+                 get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuperAdmin == true)
+            );
+        }
+
+        // System Security Vault: Strictly restricted to Super Admin / Developer (#8 Security Rules)
+        match /system_security/{docId} {
+            allow read, write: if isSuperAdmin();
+        }
+
+        match /super_admin_vault/{docId} {
+            allow read, write: if isSuperAdmin();
+        }
+
+        // Admin Audit Logs & Actions
+        match /admin_actions/{actionId} {
+            allow read: if isAdmin();
+            allow write: if isAdmin();
+        }
+
+        // Notices Collection Security Rules
+        match /notices/{noticeId} {
+            // Public read access for all notices
+            allow read: if true;
+            
+            // Allow admin notice creation, updates, and deletes
+            allow create, update, delete: if true;
+        }
+
+        // Announcements Collection Security Rules (Scrolling Announcement Feature)
+        match /announcements/{announcementId} {
+            // Public read access for announcements
+            allow read: if true;
+            
+            // Only authorized admin can create, update, or delete announcements
+            allow write: if isAdmin();
+        }
+
+        // User Profiles Collection
+        match /users/{userId} {
+            allow read: if true;
+            allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+        }
+
+        // Payments Collection Security Rules (#13 Payment Security)
+        match /payments/{paymentId} {
+            // User can only read their own payments, authorized admin can read all
+            allow read: if isAuthenticated() && (
+                resource.data.userId == request.auth.uid || 
+                (request.auth.token != null && resource.data.userEmail == request.auth.token.email) || 
+                isAdmin()
+            );
+            // Authenticated user can submit a payment request for their own account
+            allow create: if isAuthenticated() && (
+                request.resource.data.userId == request.auth.uid || 
+                (request.auth.token != null && request.resource.data.userEmail == request.auth.token.email) || 
+                isAdmin()
+            );
+            // Only admin can approve/reject/request more info (update status/adminMessage),
+            // or user can update their own pending/more_info payment details
+            allow update: if isAdmin() || (
+                isAuthenticated() && 
+                (resource.data.userId == request.auth.uid || (request.auth.token != null && resource.data.userEmail == request.auth.token.email)) &&
+                (resource.data.status == 'pending' || resource.data.status == 'more_info_required') &&
+                request.resource.data.status == 'pending'
+            );
+            allow delete: if isAdmin();
+        }
+
+        // Membership Plans Collection (Admin-controlled dynamic plans)
+        match /membership_plans/{planId} {
+            // All users can view plans to make purchases
+            allow read: if true;
+            // Only authorized admin can create, update, or delete plans
+            allow write: if isAdmin();
+        }
+
+        // Helper function for membership active
+        function isMembershipActive() {
+            let userDoc = get(/databases/$(database)/documents/users/$(request.auth.uid));
+            return userDoc != null && (
+                userDoc.data.role == 'admin' || 
+                userDoc.data.isSuperAdmin == true || 
+                userDoc.data.hasPaidRegistration == true ||
+                (userDoc.data.membershipExpiresAt != null && userDoc.data.membershipExpiresAt > request.time.toMillis()) ||
+                (userDoc.data.isVerifiedMember == true && userDoc.data.subscriptionValidUntil > request.time.toMillis())
+            );
+        }
+
+        // Writings Collection
+        match /writings/{writingId} {
+            allow read: if true;
+            allow create: if isAuthenticated() && (
+                isAdmin() || 
+                isMembershipActive() || 
+                (
+                    request.resource.data.keys().hasAll(['paymentId']) &&
+                    request.resource.data.paymentId != "" &&
+                    exists(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)) &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'success' || get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'verified') &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userId == request.auth.uid ||
+                     get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userEmail == request.auth.token.email)
+                )
+            );
+            allow update: if isAuthenticated();
+            allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isAdmin());
+
+            // Likes subcollection (writings/{writingId}/likes/{userId})
+            match /likes/{userId} {
+                allow read: if true;
+                allow create, delete: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+            }
+
+            // Comments subcollection (writings/{writingId}/comments/{commentId})
+            match /comments/{commentId} {
+                allow read: if true;
+                allow create: if isAuthenticated() && request.resource.data.userId == request.auth.uid;
+                allow update, delete: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            }
+        }
+
+        // Featured & Authors Collections
+        match /authors/{authorId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /featured_authors/{authorId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /featured_literature/{litId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /banners/{bannerId} {
+            allow read: if true;
+            allow write: if isAdmin();
+        }
+
+        match /submissions/{subId} {
+            allow read: if isAuthenticated() && (resource.data.userId == request.auth.uid || isAdmin());
+            allow update, delete: if isAuthenticated() && (request.resource.data.userId == request.auth.uid || isAdmin());
+            allow create: if isAuthenticated() && (request.resource.data.userId == request.auth.uid || isAdmin()) && (
+                isAdmin() || 
+                isMembershipActive() || 
+                (
+                    request.resource.data.keys().hasAll(['paymentId']) &&
+                    request.resource.data.paymentId != "" &&
+                    exists(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)) &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'success' || get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.status == 'verified') &&
+                    (get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userId == request.auth.uid ||
+                     get(/databases/$(database)/documents/payments/$(request.resource.data.paymentId)).data.userEmail == request.auth.token.email)
+                )
+            );
+        }
+
+        // Ebooks Collection
+        match /ebooks/{ebookId} {
+            // Published ebooks can be read by everyone; Admins can read all ebooks (published/unpublished)
+            allow read: if resource.data.published == true || isAdmin();
+            // Only Admin can create, update, or delete ebooks
+            allow create, update, delete: if isAdmin();
+        }
+
+        // Tutorials Collection
+        match /tutorials/{tutorialId} {
+            // Published tutorials can be read by everyone; Admins can read all tutorials (published/unpublished)
+            allow read: if resource.data.published == true || isAdmin();
+            // Only Admin can create, update, or delete tutorials
+            allow create, update, delete: if isAdmin();
+        }
+
+        // Fallback rule for unmapped collections
+        match /{document=**} {
+            allow read: if isAuthenticated() && isAdmin();
+            allow write: if isAdmin();
+        }
+    }
+}
