@@ -1,0 +1,6 @@
+{
+  "name": "সাহিত্যের ইচ্ছেঘুড়ি",
+  "description": "অনলাইন ও অফলাইন বাংলা সাহিত্য প্ল্যাটফর্ম - কবিতা, গল্প, উপন্যাস, প্রবন্ধ ও বিশেষ লেখক সংযোগ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
