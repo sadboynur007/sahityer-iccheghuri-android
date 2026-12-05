@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "808439804820",
+    "project_id": "sahityer-iccheghuri",
+    "storage_bucket": "sahityer-iccheghuri.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:808439804820:android:676c61a80d658eff711581",
+        "android_client_info": {
+          "package_name": "com.sahityericcheghuri.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCm6x_3rY6RcCJ3Le99NE4D38MJR8PhrHk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "1041141797850",
+    "project_id": "aliya-academy",
+    "storage_bucket": "aliya-academy.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1041141797850:android:0ecbf94caf1ca26461a6e3",
+        "android_client_info": {
+          "package_name": "com.aliaacademy.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "1041141797850-ug386avqaq2kf7n1ffi3tpb5np976l1q.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.aliaacademy.app",
+            "certificate_hash": "56e4ec650cce9f4f79edb62c42bdde0461dfa8ca"
+          }
+        },
+        {
+          "client_id": "1041141797850-abj3hselrnl8kn650b2hhaaeg7vilcts.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBkVAkI7ynjdxRkbDNeeEaj-9Rxlk3JPH4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "1041141797850-abj3hselrnl8kn650b2hhaaeg7vilcts.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
