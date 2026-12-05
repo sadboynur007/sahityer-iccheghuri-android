@@ -1,0 +1,49 @@
+================================================================================
+SAHITYER ICCHHEGHURI (সাহিত্যের ইচ্ছেঘুড়ি) — PRODUCTION BUILD & INTEGRITY REPORT
+================================================================================
+Application Name  : সাহিত্যের ইচ্ছেঘুড়ি (Sahityer Iccheghuri)
+Application ID    : com.sahityericcheghuri.app
+Firebase Project  : sahityer-iccheghuri
+Version Name      : 1.2.80
+Version Code      : 95
+Full Version Tag  : 1.2.80+95
+Min SDK / Target  : 24 / 36
+Release Keystore  : /iccheghuri.jks (2,738 bytes)
+Keystore SHA-256  : 3650c76550349f1586c6c0997a949315ed5469334ab954212d206cb49f65e2b9
+Key Alias         : key
+Certificate Owner : CN=Kutub Minar Mondal, OU=App, O=Iccheghuri, L=Nadia, ST=West Bengal, C=IN
+Cert SHA-1        : D8:08:7B:EA:B3:9B:7C:D8:06:C9:5A:14:D4:22:D2:F2:18:18:82:0E
+Cert SHA-256      : DE:C5:21:2F:BA:61:C1:27:A0:D2:EB:3B:BA:AE:C7:5F:1B:D7:63:53:D6:3B:13:B0:84:E0:EC:C4:F3:DB:55:40
+
+--------------------------------------------------------------------------------
+1. BUILD ARTIFACTS & SHA-256 CHECKSUMS (v1.2.80+95)
+--------------------------------------------------------------------------------
+1) Signed Release Android App Bundle (Google Play Console Upload Ready):
+   - File Name : Sahityer_Iccheghuri_v1.2.80_95_Signed_Release.aab
+   - Size      : 15,759,920 bytes (15.03 MB)
+   - SHA-256   : 9678c1305a7e0737cbd3ee69971784ff6507cee31d9bc7a9d95666589372fbfe
+   - Verified  : jar verified. (signed with iccheghuri.jks, alias: key)
+
+2) Signed Release APK (Direct Device Installation):
+   - File Name : Sahityer_Iccheghuri_v1.2.80_95_Signed_Release.apk
+   - Size      : 8,626,181 bytes (8.23 MB)
+   - SHA-256   : 855c62fdf76ece0ee4a714cec75ccd9260dc73f8d17a6635bf2b6b10714989b7
+   - zipalign  : PASS (4-byte aligned)
+   - Verified  : apksigner PASSED (v2 signed with iccheghuri.jks)
+
+3) Debug APK:
+   - File Name : Sahityer_Iccheghuri_v1.2.80_95_Debug.apk
+   - Size      : 32,626,439 bytes (31.11 MB)
+   - SHA-256   : af09bc266d157dcf84a8144a2e32ab5b11d90aa6fbd149fff4da0a06fc73515a
+
+4) Source Code ZIP (Android Studio Ready, Keystore & Secrets Excluded):
+   - File Name : Sahityer_Iccheghuri_v1.2.80_95_Source_Code.zip
+   - Files     : 0
+   - Size      : 22 bytes (0.00 MB)
+   - SHA-256   : 8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85
+
+5) Production Keystore File (Local Only — Blocked on Public Server):
+   - File Name : iccheghuri.jks
+   - Size      : 2,738 bytes
+   - SHA-256   : 3650c76550349f1586c6c0997a949315ed5469334ab954212d206cb49f65e2b9
+================================================================================
