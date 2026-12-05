@@ -1,0 +1,36 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <path
+        android:fillColor="#D8E4D8"
+        android:pathData="M60,60m-56,0a56,56 0 1,0 112,0a56,56 0 1,0 -112,0" />
+    <!-- Face -->
+    <path
+        android:fillColor="#F0D5C0"
+        android:pathData="M60,28 C45,28 42,40 42,58 C42,76 50,86 60,86 C70,86 78,76 78,58 C78,40 75,28 60,28 Z" />
+    <!-- Iconic curly hair -->
+    <path
+        android:fillColor="#221A15"
+        android:pathData="M35,42 C32,25 45,18 60,18 C75,18 88,25 85,42 C88,34 82,22 60,22 C38,22 32,34 35,42 Z" />
+    <path
+        android:fillColor="#221A15"
+        android:pathData="M34,40 C30,48 35,55 38,50 M86,40 C90,48 85,55 82,50" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#221A15"
+        android:pathData="M47,52 A4,3 0 0,1 55,52 M65,52 A4,3 0 0,1 73,52" />
+    <!-- Sharp eyebrows -->
+    <path
+        android:fillColor="#221A15"
+        android:pathData="M45,46 Q51,43 57,47 M63,47 Q69,43 75,46" />
+    <!-- Mustache -->
+    <path
+        android:fillColor="#221A15"
+        android:pathData="M50,68 C55,65 60,67 60,67 C60,67 65,65 70,68 C66,72 60,70 60,70 C60,70 54,72 50,68 Z" />
+    <!-- Kurta -->
+    <path
+        android:fillColor="#2C523B"
+        android:pathData="M25,110 C30,90 42,86 60,86 C78,86 90,90 95,110 Z" />
+</vector>

@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <path
+        android:fillColor="#E2E2F0"
+        android:pathData="M60,60m-56,0a56,56 0 1,0 112,0a56,56 0 1,0 -112,0" />
+    <!-- Face -->
+    <path
+        android:fillColor="#F6E6D8"
+        android:pathData="M60,26 C46,26 43,38 43,56 C43,74 51,84 60,84 C69,84 77,74 77,56 C77,38 74,26 60,26 Z" />
+    <!-- Neat Hair -->
+    <path
+        android:fillColor="#302820"
+        android:pathData="M40,36 C38,24 48,20 60,20 C72,20 82,24 80,36 C78,26 70,23 60,23 C50,23 42,26 40,36 Z" />
+    <!-- Glasses -->
+    <path
+        android:strokeColor="#202020"
+        android:strokeWidth="2.5"
+        android:fillColor="#00000000"
+        android:pathData="M46,50 A6,6 0 1,1 58,50 A6,6 0 1,1 46,50 M58,50 L62,50 M62,50 A6,6 0 1,1 74,50 A6,6 0 1,1 62,50" />
+    <!-- Eyes inside glasses -->
+    <path
+        android:fillColor="#302820"
+        android:pathData="M50,50 A2,2 0 1,1 54,50 M66,50 A2,2 0 1,1 70,50" />
+    <!-- Eyebrows -->
+    <path
+        android:fillColor="#302820"
+        android:pathData="M46,42 Q52,40 58,43 M62,43 Q68,40 74,42" />
+    <!-- Suit/Jacket -->
+    <path
+        android:fillColor="#3B3B58"
+        android:pathData="M25,110 C30,88 42,84 60,84 C78,84 90,88 95,110 Z" />
+</vector>

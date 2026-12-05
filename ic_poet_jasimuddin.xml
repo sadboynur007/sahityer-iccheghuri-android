@@ -1,0 +1,35 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="120dp"
+    android:height="120dp"
+    android:viewportWidth="120"
+    android:viewportHeight="120">
+    <path
+        android:fillColor="#FCF0DC"
+        android:pathData="M60,60m-56,0a56,56 0 1,0 112,0a56,56 0 1,0 -112,0" />
+    <!-- Face -->
+    <path
+        android:fillColor="#EED2BC"
+        android:pathData="M60,28 C46,28 43,40 43,58 C43,76 51,85 60,85 C69,85 77,76 77,58 C77,40 74,28 60,28 Z" />
+    <!-- Traditional Cap / Hair -->
+    <path
+        android:fillColor="#8C6239"
+        android:pathData="M40,32 C40,22 50,18 60,18 C70,18 80,22 80,32 C78,25 70,22 60,22 C50,22 42,25 40,32 Z" />
+    <!-- Eyes -->
+    <path
+        android:fillColor="#3A2A1A"
+        android:pathData="M47,50 A3,2 0 0,1 53,50 M67,50 A3,2 0 0,1 73,50" />
+    <!-- Eyebrows -->
+    <path
+        android:fillColor="#3A2A1A"
+        android:pathData="M45,44 Q50,42 55,45 M65,45 Q70,42 75,44" />
+    <!-- Warm smile -->
+    <path
+        android:strokeColor="#3A2A1A"
+        android:strokeWidth="2"
+        android:fillColor="#00000000"
+        android:pathData="M54,68 Q60,73 66,68" />
+    <!-- Traditional Kurta / Shawl -->
+    <path
+        android:fillColor="#B85B28"
+        android:pathData="M25,110 C30,88 42,85 60,85 C78,85 90,88 95,110 Z" />
+</vector>
