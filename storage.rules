@@ -1,0 +1,59 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated() && (
+        (request.auth.token != null && request.auth.token.email != null && request.auth.token.email.lower() == 'baborhossain225@gmail.com') ||
+        (firestore.exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+         (firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+          firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.isSuperAdmin == true))
+      );
+    }
+
+    // Selected Writers / Authors Profile Photos (Public read for all app users, authenticated write)
+    match /authors/{filename} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // User Profile Photos (Public read for cross-device author photo sync, authenticated user upload)
+    match /profile_images/{userId}/{filename} {
+      allow read: if true;
+      allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin()) &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    match /profile_photos/{userId}/{filename} {
+      allow read: if true;
+      allow write: if isAuthenticated() && (request.auth.uid == userId || isAdmin()) &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    // Payment Screenshots
+    match /payment_screenshots/{userId}/{filename} {
+      allow read: if isAuthenticated() && (request.auth.uid == userId || isAdmin());
+      allow write: if isAuthenticated() && request.auth.uid == userId &&
+        request.resource.size < 10 * 1024 * 1024 &&
+        request.resource.contentType.matches('image/.*');
+    }
+
+    // Literature Covers
+    match /covers/{filename} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+
+    // Default rule
+    match /{allPaths=**} {
+      allow read: if true;
+      allow write: if isAuthenticated();
+    }
+  }
+}

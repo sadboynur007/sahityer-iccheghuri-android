@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">সাহিত্যের ইচ্ছেঘুড়ি</string>
+    <string name="invoice_maker_title">ইনভয়েস মেকার</string>
+    <string name="invoice_maker_subtitle">অফলাইন-ফার্স্ট ও স্মার্ট ক্লাউড সিঙ্ক আর্থিক ব্যবস্থাপনা</string>
+    <string name="invoice_new_button">নতুন ইনভয়েস</string>
+    <string name="invoice_official_seal">অফিশিয়াল সিল অনুমোদন</string>
+    <string name="invoice_share_chooser_title">ইনভয়েস PDF শেয়ার করুন</string>
+</resources>
