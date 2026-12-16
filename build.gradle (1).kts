@@ -20,8 +20,8 @@ android {
     applicationId = "com.sahityericcheghuri.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 95
-    versionName = "1.2.80"
+    versionCode = 109
+    versionName = "1.2.94"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
